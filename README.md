@@ -312,6 +312,30 @@ for company in get_sp500_companies():
     print(f"{company.company_info} -- {company.company_info.sector} -- {company.company_info.industry}")
 ```
 
+## Paused Subscriptions
+
+While your subscription is paused, every request raises `SubscriptionPausedError`:
+
+```
+earningscall.errors.SubscriptionPausedError: Your subscription is paused. Resume it at https://earningscall.biz/subscriptions to restore API access. Your API key stays the same, so your code works again as soon as you resume.
+```
+
+Pausing keeps your API key. Resume at [earningscall.biz/subscriptions](https://earningscall.biz/subscriptions) and the same key works again within seconds, with no change to your code or configuration.
+
+If your application shows its own message, the error carries the link:
+
+```python
+from earningscall import get_company
+from earningscall.errors import SubscriptionPausedError
+
+try:
+    company = get_company("aapl")
+except SubscriptionPausedError as error:
+    print(f"Paused. Resume here: {error.resume_url}")
+```
+
+`SubscriptionPausedError` is not an `InsufficientApiAccessError`, so code that skips companies outside your plan will not silently skip everything while you are paused.
+
 ## Advanced
 
 ### Disable Caching
