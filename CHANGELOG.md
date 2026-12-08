@@ -1,5 +1,10 @@
 # Changelog
 
+## Release `3.3.0` - 2026-12-08
+
+* Add `SubscriptionPausedError`. When the API refuses a key because its subscription is paused (HTTP 403 with `x-error-code: subscription_paused`), every call now raises it with the server's message, which links to the resume page, and a reminder that the API key is unchanged. It carries `resume_url`, `documentation_url`, and `request_id`. Previously a paused customer saw "Your plan does not include … Upgrade your plan" from transcripts, audio, and slides, "Unexpected error code" from level 1 transcripts, and a bare `HTTPError` from `get_company()`, events, the calendar, and live events.
+* `SubscriptionPausedError` is a `ClientError` but deliberately not an `InsufficientApiAccessError`, so handlers that skip resources outside a plan do not swallow a pause, which refuses every request.
+
 ## Release `3.2.0` - 2026-10-18
 
 * Add `get_live_events()`, which returns the earnings calls that are live right now as `LiveEvent` objects, each with an HLS `streaming_url`. The `live_transcript` links on each event are experimental and may change. Missing fields become `None`, and a `live_transcript` that is not an object is dropped rather than failing the whole call.

@@ -13,7 +13,7 @@ import requests
 from requests_cache import CachedSession
 
 import earningscall
-from earningscall.errors import InvalidApiKeyError
+from earningscall.errors import InvalidApiKeyError, SubscriptionPausedError
 
 log = logging.getLogger(__file__)
 
@@ -140,6 +140,55 @@ def get_retry_after_seconds(response: requests.Response) -> Optional[float]:
     return max((retry_at - datetime.now(timezone.utc)).total_seconds(), 0.0)
 
 
+SUBSCRIPTION_PAUSED = "subscription_paused"
+
+
+def _error_body(response: requests.Response) -> dict:
+    """The JSON error body of a failed response, or an empty dict when there is none."""
+    try:
+        body = response.json()
+    except ValueError:
+        return {}
+    except requests.exceptions.RequestException:
+        # A streamed body (audio, slides) is first read here, and the read can fail part-way.
+        # The status and headers still say which error this is, so carry on without the body.
+        response.close()
+        return {}
+    return body if isinstance(body, dict) else {}
+
+
+def is_subscription_paused(response: requests.Response) -> bool:
+    """
+    True for the API's answer to a key whose subscription is paused: a 403 that carries
+    ``x-error-code: subscription_paused`` (or that code in its JSON body).
+    """
+    if response.status_code != 403:
+        return False
+    if response.headers.get("x-error-code") == SUBSCRIPTION_PAUSED:
+        return True
+    return _error_body(response).get("code") == SUBSCRIPTION_PAUSED
+
+
+def subscription_paused_error(response: requests.Response) -> SubscriptionPausedError:
+    body = _error_body(response)
+    resume_url = f"https://{DOMAIN}/subscriptions"
+    # The server's sentence comes first: it names the resume page for its own stage, and it
+    # can be reworded without a new release of this library.
+    reason = body.get("error")
+    if not isinstance(reason, str) or not reason.strip():
+        reason = f"Your subscription is paused. Resume it at {resume_url} to restore API access."
+    reason = reason.strip()
+    if not reason.endswith((".", "!", "?")):
+        reason += "."
+    return SubscriptionPausedError(
+        f"{reason} Your API key stays the same, so your code works again as soon as you resume.",
+        resume_url=resume_url,
+        documentation_url=body.get("documentation_url"),
+        # Not every paused body carries request_id, but responses carry the x-request-id header.
+        request_id=body.get("request_id") or response.headers.get("x-request-id"),
+    )
+
+
 def is_success(response: requests.Response) -> bool:
     # TODO: Do we need to check for 2xx status codes?
     return response.status_code == 200
@@ -191,6 +240,11 @@ def do_get(
 
         if response.status_code == 401:
             raise InvalidApiKeyError(f"Your API key is invalid. You can get your API key at: https://{DOMAIN}/api-key")
+
+        # Checked here, for every endpoint, so a paused customer is never told to upgrade
+        # their plan or handed a bare HTTPError: the key is right, it just needs a resume.
+        if is_subscription_paused(response):
+            raise subscription_paused_error(response)
 
         if not can_retry(response):
             return response

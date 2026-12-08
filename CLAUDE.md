@@ -20,13 +20,18 @@ vars, defaulting to `"demo"` (AAPL and MSFT sample access; other symbols raise
 - `earningscall/api.py` — HTTP layer. Endpoint wrappers (`events`,
   `transcript`, `audio`, `slides`, `calendar`, `symbols-v2.txt`,
   `symbols/sp500.txt`), retry on 429/5xx (waits for `Retry-After`, else
-  backoff), 401 → `InvalidApiKeyError`, optional `requests-cache` sqlite cache
+  backoff), 401 → `InvalidApiKeyError`, 403 with `x-error-code:
+  subscription_paused` (or that `code` in the JSON body) →
+  `SubscriptionPausedError` for every endpoint, optional `requests-cache` sqlite cache
   (`.earningscall_cache` in the temp dir, on by default).
 - `earningscall/exports.py` — the top-level functions re-exported by
   `__init__.py`.
 - `earningscall/company.py` — `Company`: `events()`, `get_transcript()`
   (levels 1–4), `download_audio_file()`, `download_slide_deck()`. Maps 404 →
-  `None`/`[]` and 403 → `InsufficientApiAccessError`.
+  `None`/`[]` and any other 403 → `InsufficientApiAccessError` ("upgrade your
+  plan"). A paused subscription never reaches these handlers: `do_get` raises
+  first, and `SubscriptionPausedError` is deliberately not a subclass of
+  `InsufficientApiAccessError`, so per-resource skips don't swallow a pause.
 - `earningscall/symbols.py` — `CompanyInfo`/`Symbols`; parses the
   tab-separated `symbols-v2.txt` index; cached in a module-level singleton.
 - `earningscall/exchanges.py`, `sectors.py` — index↔name tables; exchanges
