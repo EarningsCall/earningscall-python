@@ -12,8 +12,7 @@ from earningscall.errors import ClientError, InsufficientApiAccessError, Subscri
 from earningscall.symbols import clear_symbols
 from earningscall.utils import data_path
 
-# What api.earningscall.dev (and the CloudFront edge) answer for a key whose subscription is paused.
-# See EarningsCall/api#721.
+# What the API answers for a key whose subscription is paused.
 PAUSED_SENTENCE = (
     "Your subscription is paused. Resume it at https://earningscall.biz/subscriptions to restore API access."
 )
