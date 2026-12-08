@@ -177,11 +177,15 @@ def subscription_paused_error(response: requests.Response) -> SubscriptionPaused
     reason = body.get("error")
     if not isinstance(reason, str) or not reason.strip():
         reason = f"Your subscription is paused. Resume it at {resume_url} to restore API access."
+    reason = reason.strip()
+    if not reason.endswith((".", "!", "?")):
+        reason += "."
     return SubscriptionPausedError(
-        f"{reason.strip()} Your API key stays the same, so your code works again as soon as you resume.",
+        f"{reason} Your API key stays the same, so your code works again as soon as you resume.",
         resume_url=resume_url,
         documentation_url=body.get("documentation_url"),
-        request_id=body.get("request_id"),
+        # Not every paused body carries request_id, but responses carry the x-request-id header.
+        request_id=body.get("request_id") or response.headers.get("x-request-id"),
     )
 
 

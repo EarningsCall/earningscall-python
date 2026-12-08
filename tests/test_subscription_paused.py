@@ -1,5 +1,4 @@
 import datetime
-import os
 
 import pytest
 import requests
@@ -96,15 +95,28 @@ def test_company_calls_raise_subscription_paused_not_upgrade_your_plan(path, cal
 
 
 @responses.activate
-def test_paused_download_leaves_no_file_behind():
-    responses._add_from_file(file_path=data_path("symbols-v2.yaml"))
+def test_with_the_symbol_list_cached_the_next_api_call_raises():
+    # The API serves symbols-v2.txt with max-age=86400, so while paused get_company() can still
+    # succeed from the on-disk cache. That is why the README wraps the whole job in the try.
+    responses.add(
+        responses.GET,
+        f"{API_BASE}/symbols-v2.txt",
+        status=200,
+        body="1\tMSFT\tMicrosoft Corporation\t-1\t-1",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
+    get_company("msft")
+    clear_symbols()  # as in a new process: the symbol list now comes from the on-disk cache
+    responses.reset()
+    add_paused("symbols-v2.txt")
+    add_paused("events")
+    ##
     company = get_company("msft")
-    add_paused("audio")
-    ##
+    assert company is not None
     with pytest.raises(SubscriptionPausedError):
-        company.download_audio_file(year=2024, quarter=1, file_name="paused-test.mp3")
+        company.events()
     ##
-    assert not os.path.exists("paused-test.mp3")
+    assert not [c for c in responses.calls if "symbols-v2.txt" in c.request.url]
 
 
 @pytest.mark.parametrize(
@@ -149,6 +161,38 @@ def test_recognized_by_the_header_without_a_body():
     assert error.resume_url == "https://earningscall.biz/subscriptions"
     assert error.documentation_url is None
     assert error.request_id is None
+
+
+@responses.activate
+def test_request_id_falls_back_to_the_header():
+    # Not every paused body carries request_id; responses carry the x-request-id header.
+    body = {key: value for key, value in PAUSED_BODY.items() if key != "request_id"}
+    add_paused("symbols-v2.txt", headers={**PAUSED_HEADERS, "x-request-id": "header-req-42"}, json=body)
+    ##
+    with pytest.raises(SubscriptionPausedError) as exc_info:
+        get_company("msft")
+    ##
+    assert exc_info.value.request_id == "header-req-42"
+
+
+@responses.activate
+def test_request_id_in_the_body_wins_over_the_header():
+    add_paused("symbols-v2.txt", headers={**PAUSED_HEADERS, "x-request-id": "header-req-42"})
+    ##
+    with pytest.raises(SubscriptionPausedError) as exc_info:
+        get_company("msft")
+    ##
+    assert exc_info.value.request_id == "req-0123456789"
+
+
+@responses.activate
+def test_a_server_sentence_without_a_full_stop_gets_one():
+    add_paused("symbols-v2.txt", json={"error": "Subscription paused", "code": "subscription_paused"})
+    ##
+    with pytest.raises(SubscriptionPausedError) as exc_info:
+        get_company("msft")
+    ##
+    assert str(exc_info.value) == "Subscription paused." + KEY_STAYS
 
 
 @responses.activate
