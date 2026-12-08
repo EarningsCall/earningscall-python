@@ -149,6 +149,11 @@ def _error_body(response: requests.Response) -> dict:
         body = response.json()
     except ValueError:
         return {}
+    except requests.exceptions.RequestException:
+        # A streamed body (audio, slides) is first read here, and the read can fail part-way.
+        # The status and headers still say which error this is, so carry on without the body.
+        response.close()
+        return {}
     return body if isinstance(body, dict) else {}
 
 

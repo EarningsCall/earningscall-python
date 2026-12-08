@@ -2,6 +2,7 @@ import datetime
 import os
 
 import pytest
+import requests
 import responses
 
 import earningscall
@@ -172,3 +173,33 @@ def test_not_swallowed_by_handlers_for_insufficient_api_access():
     # must not hide a pause: every request is refused, and the way back is to resume.
     assert not issubclass(SubscriptionPausedError, InsufficientApiAccessError)
     assert issubclass(SubscriptionPausedError, ClientError)
+
+
+def _body_read_fails(self):
+    # What Requests raises when a streamed body is cut off part-way.
+    raise requests.exceptions.ChunkedEncodingError("Connection broken: IncompleteRead")
+
+
+@responses.activate
+def test_a_failed_error_body_read_still_maps_a_plan_restriction_403(monkeypatch):
+    responses._add_from_file(file_path=data_path("symbols-v2.yaml"))
+    company = get_company("msft")
+    responses.add(responses.GET, f"{API_BASE}/audio", status=403, headers={"X-Plan-Type": "starter"})
+    monkeypatch.setattr(requests.Response, "json", _body_read_fails)
+    ##
+    with pytest.raises(InsufficientApiAccessError, match=r"Your plan \(starter\) does not include Audio Files"):
+        company.download_audio_file(year=2024, quarter=1)
+
+
+@responses.activate
+def test_a_failed_error_body_read_still_raises_subscription_paused(monkeypatch):
+    responses._add_from_file(file_path=data_path("symbols-v2.yaml"))
+    company = get_company("msft")
+    add_paused("slides")
+    monkeypatch.setattr(requests.Response, "json", _body_read_fails)
+    ##
+    with pytest.raises(SubscriptionPausedError) as exc_info:
+        company.download_slide_deck(year=2024, quarter=1)
+    ##
+    assert str(exc_info.value) == PAUSED_SENTENCE + KEY_STAYS
+    assert exc_info.value.documentation_url is None
